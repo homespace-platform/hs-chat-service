@@ -226,6 +226,13 @@ export class ChatMessageService implements OnModuleInit, OnModuleDestroy {
                     ],
                   },
                   updatedAt: { $cond: [isLatest, '$$NOW', '$updatedAt'] },
+                  // A new message brings the thread back for both sides (clearedAt still hides old messages).
+                  hiddenFor: {
+                    $setDifference: [
+                      { $ifNull: ['$hiddenFor', []] },
+                      [recipientId, senderId],
+                    ],
+                  },
                   [unread]: {
                     $add: [
                       { $ifNull: [`$${unread}`, 0] },
@@ -369,12 +376,14 @@ export class ChatMessageService implements OnModuleInit, OnModuleDestroy {
       conversationId: conversation._id,
       hiddenFor: { $ne: currentUserId },
     };
+    const clearedAt = conversation.clearedAt?.[currentUserId];
+    if (clearedAt) filter.createdAt = { $gt: clearedAt };
     if (query.before) {
       const before = new Date(query.before);
       if (Number.isNaN(before.getTime())) {
         throw new BadRequestException('Invalid before timestamp');
       }
-      filter.createdAt = { $lt: before };
+      filter.createdAt = { ...(clearedAt && { $gt: clearedAt }), $lt: before };
     }
     if (query.search?.trim()) {
       filter.content = {

@@ -92,7 +92,7 @@ export class ChatConversationService {
   ): Promise<ConversationView[]> {
     const boundedLimit = Math.min(Math.max(limit, 1), 100);
     const conversations = await this.conversationModel
-      .find({ participantIds: currentUserId })
+      .find({ participantIds: currentUserId, hiddenFor: { $ne: currentUserId } })
       .sort({ updatedAt: -1 })
       .limit(boundedLimit)
       .exec();
@@ -167,12 +167,48 @@ export class ChatConversationService {
       }
       conversation.participantRoles = { ...roles, ...seeded };
     }
-    if (Object.keys(set).length) {
+    // Opening the thread again brings it back for the caller (old messages stay hidden by clearedAt).
+    const unhide = conversation.hiddenFor?.includes(currentUserId);
+    if (unhide) {
+      conversation.hiddenFor = conversation.hiddenFor.filter(
+        (id) => id !== currentUserId,
+      );
+    }
+    if (Object.keys(set).length || unhide) {
       await this.conversationModel
-        .updateOne({ _id: conversation._id }, { $set: set })
+        .updateOne(
+          { _id: conversation._id },
+          {
+            ...(Object.keys(set).length && { $set: set }),
+            ...(unhide && { $pull: { hiddenFor: currentUserId } }),
+          },
+        )
         .exec();
     }
     return this.toView(conversation, currentUserId);
+  }
+
+  /** Per-user soft delete: idempotent, the other participant keeps everything. */
+  async deleteForUser(
+    conversationId: string,
+    currentUserId: string,
+  ): Promise<void> {
+    const conversation = await this.getParticipantOrThrow(
+      conversationId,
+      currentUserId,
+    );
+    await this.conversationModel
+      .updateOne(
+        { _id: conversation._id, participantIds: currentUserId },
+        {
+          $addToSet: { hiddenFor: currentUserId },
+          $set: {
+            [`clearedAt.${currentUserId}`]: new Date(),
+            [`unreadCounts.${currentUserId}`]: 0,
+          },
+        },
+      )
+      .exec();
   }
 
   private listingRoles(
@@ -253,6 +289,12 @@ export class ChatConversationService {
       ? conversation.participantProfiles?.[participantId]
       : undefined;
 
+    // Nothing newer than the user's clear point: do not leak the old preview after un-hiding.
+    const clearedAt = conversation.clearedAt?.[currentUserId];
+    const cleared =
+      clearedAt &&
+      (!conversation.lastMessageAt || conversation.lastMessageAt <= clearedAt);
+
     return {
       id: conversation._id.toString(),
       participantId: participantId ?? '',
@@ -263,12 +305,15 @@ export class ChatConversationService {
         ? conversation.participantRoles?.[participantId]
         : undefined,
       listing: conversation.listing,
-      lastMessage: conversation.lastMessage,
-      lastMessageAt: conversation.lastMessageAt,
-      ...(conversation.lastMessageId && {
-        lastMessageId: conversation.lastMessageId.toString(),
-      }),
-      lastMessageSenderId: conversation.lastMessageSenderId,
+      lastMessage: cleared ? undefined : conversation.lastMessage,
+      lastMessageAt: cleared ? undefined : conversation.lastMessageAt,
+      ...(conversation.lastMessageId &&
+        !cleared && {
+          lastMessageId: conversation.lastMessageId.toString(),
+        }),
+      lastMessageSenderId: cleared
+        ? undefined
+        : conversation.lastMessageSenderId,
       unreadCount: conversation.unreadCounts?.[currentUserId] ?? 0,
     };
   }

@@ -16,6 +16,8 @@ export interface ConversationRow {
   unreadCounts?: Record<string, number> | null;
   participantProfiles?: Record<string, unknown> | null;
   participantRoles?: Record<string, string> | null;
+  hiddenFor?: string[] | null;
+  clearedAt?: Record<string, Date> | null;
 }
 
 export interface PairEntry {
@@ -38,6 +40,8 @@ export interface PairPlan {
     unreadCounts: Record<string, number>;
     participantProfiles: Record<string, unknown>;
     participantRoles: Record<string, string>;
+    hiddenFor: string[];
+    clearedAt: Record<string, Date>;
     listingId: string;
     lastMessage?: string;
     lastMessageAt?: Date;
@@ -91,6 +95,18 @@ export function planPairMerge(
     return merged;
   };
 
+  // Delete-for-me: hidden only if hidden in ALL rows; per user the LATEST cutoff wins, so a deleted
+  // message never leaks (one cutoff may hide a message the user still saw in another row: accepted).
+  const hiddenFor = (survivor.conversation.hiddenFor ?? []).filter((user) =>
+    entries.every((e) => e.conversation.hiddenFor?.includes(user)),
+  );
+  const clearedAt: Record<string, Date> = {};
+  for (const { conversation } of entries) {
+    for (const [user, at] of Object.entries(conversation.clearedAt ?? {})) {
+      if (!clearedAt[user] || at > clearedAt[user]) clearedAt[user] = at;
+    }
+  }
+
   const newest = entries
     .map((entry) => entry.newest)
     .filter((message): message is NonNullable<typeof message> => !!message)
@@ -112,6 +128,8 @@ export function planPairMerge(
       unreadCounts,
       participantProfiles: fill((row) => row.participantProfiles),
       participantRoles: fill((row) => row.participantRoles),
+      hiddenFor,
+      clearedAt,
       listingId: directListingId,
       ...(newest
         ? {

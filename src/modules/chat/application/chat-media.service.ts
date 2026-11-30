@@ -180,6 +180,10 @@ export class ChatMediaService {
       .exec();
     if (!asset?.versionId)
       throw new NotFoundException('Chat attachment not found');
+    // Media of messages deleted-for-me (older than clearedAt) stays hidden.
+    const clearedAt = conversation.clearedAt?.[userId];
+    if (clearedAt && !(asset.createdAt > clearedAt))
+      throw new NotFoundException('Chat attachment not found');
     if (
       asset.ownerId !== userId &&
       !(await this.messages.exists({
@@ -187,6 +191,7 @@ export class ChatMediaService {
         'attachments.storageId': storageId,
         hiddenFor: { $ne: userId },
         recalledAt: { $exists: false },
+        ...(clearedAt && { createdAt: { $gt: clearedAt } }),
       }))
     ) {
       throw new NotFoundException('Chat attachment not found');

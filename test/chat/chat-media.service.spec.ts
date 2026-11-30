@@ -291,4 +291,31 @@ describe('ChatMediaService private storage', () => {
     const result = await service.getViewUrl('sender', conversationId, storageId);
     expect(new URL(result.url).searchParams.get('response-content-disposition')).toBe(disposition);
   });
+
+  describe('delete-for-me cutoff', () => {
+    const cutoff = new Date('2026-02-01');
+    const clear = (user: string) =>
+      conversations.getParticipantOrThrow.mockResolvedValue({
+        _id: conversationId,
+        clearedAt: { [user]: cutoff },
+      });
+
+    it('filters the message lookup by clearedAt for the recipient', async () => {
+      clear('recipient');
+      assets.findOne.mockReturnValue(query(asset({ createdAt: new Date('2026-03-01') })));
+      messages.exists.mockResolvedValue({ _id: 'message' });
+      await service.getViewUrl('recipient', conversationId, storageId);
+      expect(messages.exists).toHaveBeenCalledWith(
+        expect.objectContaining({ createdAt: { $gt: cutoff } }),
+      );
+    });
+
+    it('hides an asset older than the cutoff, even from its owner', async () => {
+      clear('sender');
+      assets.findOne.mockReturnValue(query(asset({ createdAt: new Date('2026-01-01') })));
+      await expect(
+        service.getViewUrl('sender', conversationId, storageId),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
 });

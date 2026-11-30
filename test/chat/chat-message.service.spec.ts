@@ -7,6 +7,7 @@ type TestConversation = {
   participantIds: string[];
   unreadCounts?: Record<string, number>;
   participantRoles?: Record<string, string>;
+  clearedAt?: Record<string, Date>;
 };
 
 function queryReturning<T>(value: T) {
@@ -96,6 +97,9 @@ describe('ChatMessageService', () => {
       { updatePipeline: true, timestamps: false },
     );
     expect(previewUpdate()).toHaveProperty(['unreadCounts.user-b', '$add']);
+    expect(previewUpdate().hiddenFor).toEqual({
+      $setDifference: [{ $ifNull: ['$hiddenFor', []] }, ['user-b', 'user-a']],
+    });
     expect(previewUpdate().lastMessage).toEqual({
       $cond: [expect.any(Object), { $literal: 'Chào bạn' }, '$lastMessage'],
     });
@@ -305,6 +309,27 @@ describe('ChatMessageService', () => {
       conversationId: 'conversation-id',
       hiddenFor: { $ne: 'user-a' },
       'attachments.contentType': /^image\//,
+    });
+  });
+
+  it('only returns messages newer than the caller clearedAt', async () => {
+    const cleared = new Date('2026-09-01T00:00:00.000Z');
+    conversationService.getParticipantOrThrow.mockResolvedValueOnce({
+      _id: 'conversation-id',
+      participantIds: ['user-a', 'user-b'],
+      clearedAt: { 'user-a': cleared },
+    });
+    const exec = jest.fn(async () => []);
+    messageModel.find.mockReturnValue({
+      sort: () => ({ limit: () => ({ exec }) }),
+    });
+
+    await service.listMessages('user-a', 'conversation-id', { limit: 20 });
+
+    expect(messageModel.find).toHaveBeenLastCalledWith({
+      conversationId: 'conversation-id',
+      hiddenFor: { $ne: 'user-a' },
+      createdAt: { $gt: cleared },
     });
   });
 

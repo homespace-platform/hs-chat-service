@@ -51,6 +51,15 @@ export class Conversation {
   @Prop({ type: Object, default: {} })
   unreadCounts!: Record<string, number>;
 
+  // Per-user soft delete; no own index: a compound with participantIds (also an array) is not allowed and
+  // the {participantIds, updatedAt} index already narrows the list query.
+  @Prop({ type: [String], default: [] })
+  hiddenFor!: string[];
+
+  // Per-user cut-off: messages created at or before it are not shown to that user.
+  @Prop({ type: Object })
+  clearedAt?: Record<string, Date>;
+
   @Prop({ type: Object })
   lastReadAt?: Record<string, Date>;
 

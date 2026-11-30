@@ -52,6 +52,8 @@ describe('planPairMerge', () => {
     expect(plan.listingSeeds).toEqual([{ messageId: 'm1', listing: listing('l1') }]);
     expect(plan.survivorSet).toEqual({
       unreadCounts: { a: 5, b: 2 },
+      hiddenFor: [],
+      clearedAt: {},
       participantProfiles: { b: 'new-profile', a: 'a-profile' },
       participantRoles: { a: 'LANDLORD', b: 'LANDLORD' },
       listingId: '__direct__',
@@ -79,5 +81,22 @@ describe('planPairMerge', () => {
   it('is a no-op plan for a lone conversation', () => {
     const plan = planPairMerge([entry('only')], '__direct__');
     expect(plan.mergedIds).toEqual([]);
+  });
+});
+
+describe('planPairMerge delete-for-me state', () => {
+  it('hides only when hidden in every row and keeps the latest cutoff per user', () => {
+    const plan = planPairMerge(
+      [
+        entry('a', { hiddenFor: ['u1', 'u2'], clearedAt: { u1: new Date('2026-02-01'), u2: new Date('2026-02-01') } }),
+        entry('b', { hiddenFor: ['u1'], clearedAt: { u1: new Date('2026-03-01') } }),
+      ],
+      'direct',
+    );
+    expect(plan.survivorSet.hiddenFor).toEqual(['u1']);
+    expect(plan.survivorSet.clearedAt).toEqual({
+      u1: new Date('2026-03-01'),
+      u2: new Date('2026-02-01'),
+    });
   });
 });

@@ -8,7 +8,9 @@ describe('ChatController', () => {
   const conversationService = {
     listConversations: jest.fn(),
     createOrReuseConversation: jest.fn(),
+    deleteForUser: jest.fn(),
   };
+  const broadcaster = { broadcastConversationDeleted: jest.fn() };
   const messageService = {
     listMessages: jest.fn(),
     sendMessage: jest.fn(),
@@ -19,6 +21,7 @@ describe('ChatController', () => {
     conversationService as never,
     messageService as never,
     callService as never,
+    broadcaster as never,
   );
   const user = { userId: 'user-a', authorities: [] };
 
@@ -48,6 +51,19 @@ describe('ChatController', () => {
     expect(conversationService.createOrReuseConversation).toHaveBeenCalledWith(
       'user-a',
       input,
+    );
+  });
+
+  it('deletes a conversation for the caller and notifies their devices', async () => {
+    await controller.remove(user, 'conversation-id');
+
+    expect(conversationService.deleteForUser).toHaveBeenCalledWith(
+      'conversation-id',
+      'user-a',
+    );
+    expect(broadcaster.broadcastConversationDeleted).toHaveBeenCalledWith(
+      'user-a',
+      'conversation-id',
     );
   });
 

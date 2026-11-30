@@ -363,4 +363,76 @@ describe('ChatConversationService', () => {
       service.findSharedParticipantIds('user-a', []),
     ).resolves.toEqual([]);
   });
+  describe('delete for me', () => {
+    const doc = (extra = {}) => ({
+      _id: 'conversation-id',
+      participantIds: ['user-a', 'user-b'],
+      ...extra,
+    });
+
+    it('hides the thread, sets clearedAt and zeroes unread; deleting twice is fine', async () => {
+      conversationModel.findOne.mockReturnValue(queryReturning(doc()));
+      conversationModel.updateOne.mockReturnValue(queryReturning({}));
+      const id = '507f1f77bcf86cd799439011';
+
+      await service.deleteForUser(id, 'user-a');
+      await service.deleteForUser(id, 'user-a');
+
+      expect(conversationModel.updateOne).toHaveBeenCalledTimes(2);
+      expect(conversationModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'conversation-id', participantIds: 'user-a' },
+        {
+          $addToSet: { hiddenFor: 'user-a' },
+          $set: {
+            'clearedAt.user-a': expect.any(Date),
+            'unreadCounts.user-a': 0,
+          },
+        },
+      );
+    });
+
+    it('rejects a non-participant without writing', async () => {
+      conversationModel.findOne.mockReturnValue(queryReturning(null));
+
+      await expect(
+        service.deleteForUser('507f1f77bcf86cd799439011', 'user-c'),
+      ).rejects.toThrow(NotFoundException);
+      expect(conversationModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('excludes conversations hidden for the caller from the list', async () => {
+      const exec = jest.fn().mockResolvedValue([]);
+      conversationModel.find.mockReturnValue({
+        sort: () => ({ limit: () => ({ exec }) }),
+      });
+
+      await service.listConversations('user-a');
+
+      expect(conversationModel.find).toHaveBeenCalledWith({
+        participantIds: 'user-a',
+        hiddenFor: { $ne: 'user-a' },
+      });
+    });
+
+    it('un-hides the caller when the thread is reopened and hides the old preview', async () => {
+      const hidden = doc({
+        hiddenFor: ['user-a'],
+        lastMessage: 'old',
+        lastMessageAt: new Date('2026-01-01'),
+        clearedAt: { 'user-a': new Date('2026-02-01') },
+      });
+      conversationModel.findOne.mockReturnValueOnce(sortedQueryReturning(hidden));
+      conversationModel.updateOne.mockReturnValue(queryReturning({}));
+
+      const view = await service.createOrReuseConversation('user-a', {
+        participantId: 'user-b',
+      });
+
+      expect(conversationModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'conversation-id' },
+        { $pull: { hiddenFor: 'user-a' } },
+      );
+      expect(view.lastMessage).toBeUndefined();
+    });
+  });
 });

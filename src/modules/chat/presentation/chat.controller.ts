@@ -1,6 +1,8 @@
 import {
   Body,
   Controller,
+  Delete,
+  HttpCode,
   Get,
   Param,
   Patch,
@@ -14,6 +16,7 @@ import { CurrentUser } from '../../authentication/presentation/decorators/curren
 import { GatewayAuthenticationGuard } from '../../authentication/presentation/guards/gateway-authentication.guard';
 import { ChatConversationService } from '../application/chat-conversation.service';
 import { ChatCallService } from '../application/chat-call.service';
+import { ChatMessageBroadcaster } from '../application/chat-message-broadcaster';
 import { ChatMessageService } from '../application/chat-message.service';
 import { CreateCallTokenDto } from '../application/dto/create-call-token.dto';
 import { CreateConversationDto } from '../application/dto/create-conversation.dto';
@@ -29,6 +32,7 @@ export class ChatController {
     private readonly conversationService: ChatConversationService,
     private readonly messageService: ChatMessageService,
     private readonly callService: ChatCallService,
+    private readonly broadcaster: ChatMessageBroadcaster,
   ) {}
 
   @Get()
@@ -53,6 +57,16 @@ export class ChatController {
       input,
     );
     return new ApiResponseDto({ result });
+  }
+
+  @Delete(':conversationId')
+  @HttpCode(204)
+  async remove(
+    @CurrentUser() user: UserContext,
+    @Param('conversationId') conversationId: string,
+  ) {
+    await this.conversationService.deleteForUser(conversationId, user.userId);
+    this.broadcaster.broadcastConversationDeleted(user.userId, conversationId);
   }
 
   @Get(':conversationId/messages')

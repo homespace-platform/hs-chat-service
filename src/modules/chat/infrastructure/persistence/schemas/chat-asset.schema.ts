@@ -18,6 +18,9 @@ export class ChatAsset {
   })
   status!: string;
   @Prop({ type: String }) versionId?: string;
+
+  // Added by `timestamps: true`; declared so the clearedAt cutoff in ChatMediaService type-checks.
+  createdAt!: Date;
 }
 
 export type ChatAssetDocument = HydratedDocument<ChatAsset>;

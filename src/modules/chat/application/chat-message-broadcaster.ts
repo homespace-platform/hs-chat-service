@@ -23,6 +23,10 @@ export class ChatMessageBroadcaster {
       .emit('chat:message', message);
   }
 
+  broadcastConversationDeleted(userId: string, conversationId: string) {
+    this.server?.to(`user:${userId}`).emit('chat:conversation:deleted', { conversationId });
+  }
+
   broadcastCallEnded(callerId: string, calleeId: string, call: ChatCallKey) {
     this.server
       ?.to([`user:${callerId}`, `user:${calleeId}`])

@@ -25,3 +25,17 @@ it('sends profile invalidation only to the authorized presence room', () => {
   expect(to).toHaveBeenCalledWith('presence:user-a');
   expect(emit).toHaveBeenCalledWith('chat:profile:changed', { userId: 'user-a' });
 });
+
+it('tells only the caller rooms that a conversation was deleted', () => {
+  const emit = jest.fn();
+  const to = jest.fn(() => ({ emit }));
+  const broadcaster = new ChatMessageBroadcaster();
+  broadcaster.setServer({ to } as never);
+
+  broadcaster.broadcastConversationDeleted('user-a', 'conversation-1');
+
+  expect(to).toHaveBeenCalledWith('user:user-a');
+  expect(emit).toHaveBeenCalledWith('chat:conversation:deleted', {
+    conversationId: 'conversation-1',
+  });
+});
